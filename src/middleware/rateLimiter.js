@@ -16,10 +16,19 @@ import {
 export const rateLimiter = async (req, res, next) => {
     try {
         const clientId = req.ip;
+        const rawRoutePath = `${req.baseUrl}${req.path}`;
+        const routePath = rawRoutePath.length > 1 ? rawRoutePath.replace(/\/+$/, "") || "/" : "/";
+        const allowAlgoOverride = process.env.ALLOW_ALGO_OVERRIDE !== "false";
+        const queryAlgo = allowAlgoOverride && typeof req.query.algo === "string"
+            ? req.query.algo
+            : undefined;
+        const mappedAlgo = Object.hasOwn(ROUTE_ALGO_MAP, routePath)
+            ? ROUTE_ALGO_MAP[routePath]
+            : undefined;
 
         const algorithm =
-            req.query.algo ||
-            ROUTE_ALGO_MAP[req.path] ||
+            queryAlgo ||
+            mappedAlgo ||
             DEFAULT_ALGO;
 
         let isAllowedReq = false;
@@ -73,7 +82,7 @@ export const rateLimiter = async (req, res, next) => {
         });
 
     } catch (err) {
-        console.error("Rate limiter error:", err);
+        console.error("Rate limiter error:", err.message);
 
         // Fail-open behavior.
         return next();

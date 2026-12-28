@@ -15,10 +15,10 @@ const script = `
         lastRefillTime = now
     end
 
-    local elapsed = now - lastRefillTime
+    local elapsed = math.max(0, now - lastRefillTime)
     local refill = elapsed * refillRate
     tokens = math.min(totalTokens, tokens + refill)
-    lastRefillTime = now
+    lastRefillTime = math.max(lastRefillTime, now)
 
     local allowed = 0
     if tokens >= 1 then
@@ -42,7 +42,7 @@ export const isAllowed = async (clientId, totalTokens, refillRate) => {
     return result === 1;
 
   } catch (err) {
-    console.error("TokenBucket rate limiter error:", err);
+    console.error("TokenBucket rate limiter error:", err.message);
     return true;
   }
 };

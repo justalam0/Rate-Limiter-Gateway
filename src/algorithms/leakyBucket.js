@@ -15,10 +15,10 @@ const script = `
         lastLeakTime = now
     end
 
-    local elapsed = now - lastLeakTime
+    local elapsed = math.max(0, now - lastLeakTime)
     local leaked = elapsed * leakRate
     queue = math.max(0, queue - leaked)
-    lastLeakTime = now
+    lastLeakTime = math.max(lastLeakTime, now)
 
     local allowed = 0
     if queue < capacity then
@@ -42,7 +42,7 @@ export const isAllowed = async (clientId, capacity, leakRate) => {
     return result === 1;
 
   } catch (err) {
-    console.error("LeakyBucket rate limiter error:", err);
+    console.error("LeakyBucket rate limiter error:", err.message);
     return true;
   }
 };

@@ -42,12 +42,14 @@
   .status-line b{ color:var(--text); }
   .status-line .allow{ color:var(--allow); font-weight:600; }
   .status-line .block{ color:var(--block); font-weight:600; }
+  .status-line .error{ color:#9a6700; font-weight:600; }
 
   table{ width:100%; border-collapse:collapse; font-size:13px; }
   th, td{ text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
   th{ color:var(--muted); font-weight:500; font-size:12px; }
   .ALLOW{ color:var(--allow); font-weight:600; }
   .BLOCK{ color:var(--block); font-weight:600; }
+  .ERROR{ color:#9a6700; font-weight:600; }
 
   .section{ margin-bottom:24px; }
   .section-title{ font-size:13px; color:var(--muted); margin-bottom:8px; }
@@ -70,7 +72,7 @@
   </div>
 
   <div class="row">
-    <span style="font-size:13px; color:var(--muted);">Algo (label only, backend uses config):</span>
+    <span style="font-size:13px; color:var(--muted);">Algo (query override; disable in prod with <code>ALLOW_ALGO_OVERRIDE=false</code>):</span>
     <select id="algoSelect">
       <option value="fixedWindow">fixedWindow</option>
       <option value="slidingLog">slidingLog</option>
@@ -90,6 +92,7 @@
   <div class="status-line">
     Allowed: <span class="allow" id="allowCount">0</span> &nbsp;|&nbsp;
     Blocked: <span class="block" id="blockCount">0</span> &nbsp;|&nbsp;
+    Errors: <span class="error" id="errorCount">0</span> &nbsp;|&nbsp;
     <span id="connText">not connected</span>
   </div>
 
@@ -110,17 +113,20 @@
     <div class="section-title">Client Stats</div>
     <table>
       <thead>
-        <tr><th>Client</th><th>Total</th><th>Allowed</th><th>Blocked</th></tr>
+        <tr><th>Client</th><th>Total</th><th>Allowed</th><th>Blocked</th><th>Errors</th></tr>
       </thead>
       <tbody id="statsBody">
-        <tr><td colspan="4" class="empty">No data yet</td></tr>
+        <tr><td colspan="5" class="empty">No data yet</td></tr>
       </tbody>
     </table>
   </div>
 
 <script>
-let allowCount = 0, blockCount = 0;
+let allowCount = 0, blockCount = 0, errorCount = 0;
 let autoTimer = null;
+let statsTimer = null;
+let statsInFlight = false;
+let statsQueued = false;
 
 const $ = id => document.getElementById(id);
 
@@ -128,7 +134,16 @@ function addLogRow(status, route, ms){
   $("logEmpty").style.display = "none";
   const tr = document.createElement("tr");
   const t = new Date().toLocaleTimeString('en-GB');
-  tr.innerHTML = `<td>${t}</td><td class="${status}">${status}</td><td>${route}</td><td>${ms}</td>`;
+  const timeTd = document.createElement("td");
+  timeTd.textContent = t;
+  const statusTd = document.createElement("td");
+  statusTd.className = status;
+  statusTd.textContent = status;
+  const routeTd = document.createElement("td");
+  routeTd.textContent = route;
+  const msTd = document.createElement("td");
+  msTd.textContent = String(ms);
+  tr.append(timeTd, statusTd, routeTd, msTd);
   $("logBody").prepend(tr);
   while($("logBody").children.length > 100) $("logBody").lastChild.remove();
 }
@@ -142,22 +157,44 @@ async function fireRequest(){
   try{
     const res = await fetch(url);
     const ms = Math.round(performance.now() - start);
-    const allowed = res.status !== 429;
     $("connText").textContent = "connected";
 
-    if(allowed) allowCount++; else blockCount++;
-    $("allowCount").textContent = allowCount;
-    $("blockCount").textContent = blockCount;
-
-    addLogRow(allowed ? "ALLOW" : "BLOCK", route, ms);
+    if(res.status === 429){
+      blockCount++;
+      $("blockCount").textContent = blockCount;
+      addLogRow("BLOCK", route, ms);
+    } else if(res.ok){
+      allowCount++;
+      $("allowCount").textContent = allowCount;
+      addLogRow("ALLOW", route, ms);
+    } else {
+      errorCount++;
+      $("errorCount").textContent = errorCount;
+      addLogRow("ERROR", route, ms);
+    }
   }catch(err){
+    errorCount++;
+    $("errorCount").textContent = errorCount;
     $("connText").textContent = "connection failed";
-    addLogRow("BLOCK", route, "-");
+    addLogRow("ERROR", route, "-");
   }
-  fetchStats();
+  scheduleStatsFetch();
+}
+
+function scheduleStatsFetch(){
+  if(statsTimer) return;
+  statsTimer = setTimeout(() => {
+    statsTimer = null;
+    fetchStats();
+  }, 150);
 }
 
 async function fetchStats(){
+  if(statsInFlight){
+    statsQueued = true;
+    return;
+  }
+  statsInFlight = true;
   const base = $("backendUrl").value.replace(/\/$/, "");
   try{
     const res = await fetch(`${base}/stats`);
@@ -165,15 +202,34 @@ async function fetchStats(){
     $("connText").textContent = "connected";
     const entries = Object.entries(data);
     const body = $("statsBody");
+    body.innerHTML = "";
     if(entries.length === 0){
-      body.innerHTML = `<tr><td colspan="4" class="empty">No data yet</td></tr>`;
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "empty";
+      td.textContent = "No data yet";
+      tr.append(td);
+      body.append(tr);
     } else {
-      body.innerHTML = entries.map(([client, s]) => `
-        <tr><td>${client}</td><td>${s.total}</td><td>${s.allowed}</td><td>${s.blocked}</td></tr>
-      `).join("");
+      for(const [client, s] of entries){
+        const tr = document.createElement("tr");
+        for(const val of [client, s.total ?? 0, s.allowed ?? 0, s.blocked ?? 0, s.errors ?? 0]){
+          const td = document.createElement("td");
+          td.textContent = String(val);
+          tr.append(td);
+        }
+        body.append(tr);
+      }
     }
   }catch(err){
     $("connText").textContent = "connection failed";
+  }finally{
+    statsInFlight = false;
+    if(statsQueued){
+      statsQueued = false;
+      fetchStats();
+    }
   }
 }
 
@@ -194,9 +250,10 @@ $("autoFire").onclick = (e) => {
 $("clearLog").onclick = () => {
   $("logBody").innerHTML = "";
   $("logEmpty").style.display = "block";
-  allowCount = 0; blockCount = 0;
+  allowCount = 0; blockCount = 0; errorCount = 0;
   $("allowCount").textContent = "0";
   $("blockCount").textContent = "0";
+  $("errorCount").textContent = "0";
 };
 
 fetchStats();

@@ -3,7 +3,10 @@ import Redis from "ioredis";
 const redisUrl = process.env.REDIS_URL || "redis://127.0.0.1:6379";
 
 const redis = new Redis(redisUrl, {
-    maxRetriesPerRequest: 3,
+    enableOfflineQueue: false,
+    connectTimeout: 2000,
+    commandTimeout: 1000,
+    maxRetriesPerRequest: 1,
     retryStrategy(times) {
         return Math.min(times * 200, 2000);
     },

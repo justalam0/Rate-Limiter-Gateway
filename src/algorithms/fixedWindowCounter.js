@@ -2,8 +2,8 @@ import redis from "../config/redisClient.js";
 
 const script = `
     local count = redis.call("INCR", KEYS[1])
-    if count == 1 then
-        redis.call("EXPIRE", KEYS[1], ARGV[1])
+    if count == 1 or redis.call("TTL", KEYS[1]) == -1 then
+        redis.call("EXPIRE", KEYS[1], math.max(1, math.ceil(tonumber(ARGV[1]))))
     end
     return count
 `;
@@ -17,7 +17,7 @@ export const isAllowed = async (clientId, limit, windowSize) => {
     return count <= limit;
 
   } catch (err) {
-    console.error("FixedWindow rate limiter error:", err);
+    console.error("FixedWindow rate limiter error:", err.message);
 
     return true;
   }

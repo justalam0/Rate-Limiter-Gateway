@@ -17,7 +17,7 @@ const script = `
 
     if estimatedCount < limit then
         redis.call("INCR", currKey)
-        redis.call("EXPIRE", currKey, windowSize * 2)
+        redis.call("EXPIRE", currKey, math.max(1, math.ceil(windowSize * 2)))
         return 1
     end
 
@@ -34,7 +34,7 @@ export const isAllowed = async (clientId, limit, windowSize) => {
     return result === 1;
 
   } catch (err) {
-    console.error("SlidingWindowCounter rate limiter error:", err);
+    console.error("SlidingWindowCounter rate limiter error:", err.message);
     return true;
   }
 };

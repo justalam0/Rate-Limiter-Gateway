@@ -5,3 +5,6 @@ npm-debug.log
 .gitignore
 logs
 *.log
+tests
+docs
+README.md
